@@ -527,6 +527,16 @@ async function mulaiProsesFighter() {
 
   try {
     const folderAbaikan = new Set(["JV", "COMBINE", "HASIL_COMPILE"]);
+    const namaDokumenFighter = {
+      0: "JV",
+      1: "Invoice/Kwitansi",
+      2: "Faktur Pajak",
+      3: "Conf Signed",
+      4: "Report",
+      5: "WO",
+      6: "Email",
+      7: "Sirkuler/Trade In"
+    };
 
     const jvs = fgFiles.filter(f => {
       const parts = f.webkitRelativePath.split("/");
@@ -603,17 +613,25 @@ async function mulaiProsesFighter() {
       if (fileT7Match) filesDitemukan[7] = fileT7Match;
       else if (t7Files.length === 1) filesDitemukan[7] = t7Files[0];
 
+      // Validasi wajib lengkap seluruh dokumen [0] sampai [7]
       const missing = [];
-      if (!filesDitemukan[0]) missing.push("JV");
-      for (let i = 1; i <= 7; i++) {
-        if (!filesDitemukan[i]) missing.push(String(i));
+      for (let i = 0; i <= 7; i++) {
+        if (!filesDitemukan[i]) {
+          missing.push(`[${i}] ${namaDokumenFighter[i]}`);
+        }
       }
-      const peringatan = missing.length > 0 ? ` (Tanpa: ${missing.join(",")})` : "";
+
+      if (missing.length > 0) {
+        const alasan = `dokumen belum lengkap: ${missing.join(", ")}`;
+        dilewati.push(`${labelNama}: ${alasan}`);
+        tulisLog("fg", `[DILEWATI] ${dilewati[dilewati.length - 1]}`, "skip");
+        continue;
+      }
 
       try {
         const daftarUrut = [];
         for (let i = 0; i <= 7; i++) {
-          if (filesDitemukan[i]) daftarUrut.push(filesDitemukan[i]);
+          daftarUrut.push(filesDitemukan[i]);
         }
 
         const { bytes, pageCount } = await mergePdfFiles(daftarUrut);
@@ -621,11 +639,7 @@ async function mulaiProsesFighter() {
         outFolder.file(namaOutput, bytes);
 
         berhasil++;
-        if (peringatan) {
-          tulisLog("fg", `[OK]       ${namaOutput} (${pageCount} hal)${peringatan}`, "warn");
-        } else {
-          tulisLog("fg", `[OK]       ${namaOutput} (${pageCount} hal) [Lengkap]`, "ok");
-        }
+        tulisLog("fg", `[OK]       ${namaOutput} (${pageCount} hal) [Lengkap]`, "ok");
       } catch (err) {
         dilewati.push(`${labelNama}: Gagal diproses (${err.message})`);
         tulisLog("fg", `[DILEWATI] ${dilewati[dilewati.length - 1]}`, "skip");

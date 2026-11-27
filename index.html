@@ -51,14 +51,13 @@
         <label class="label-bold">Pilih folder untuk digabung</label>
         <div class="input-row">
           <input type="text" id="raFolderDisplay" class="folder-input" readonly placeholder="Belum ada folder dipilih..." />
-          <input type="file" id="raFolderInput" webkitdirectory directory multiple hidden />
+          <input type="file" id="raFolderInput" webkitdirectory directory multiple hidden onclick="this.value='';" />
           <button class="btn btn-oranye" onclick="document.getElementById('raFolderInput').click()">Pilih Folder...</button>
         </div>
       </div>
 
       <div class="action-row">
         <button id="raBtnProses" class="btn btn-biru btn-lg" onclick="mulaiProsesRA()">Merged PDF</button>
-        <button id="raBtnBuka" class="btn btn-abu btn-lg" disabled onclick="unduhHasilRA()">Unduh Hasil (.ZIP)</button>
         <button id="raBtnJv" class="btn btn-biru-gelap btn-lg" onclick="mulaiGabungJV()">Gabung JV</button>
       </div>
 
@@ -96,7 +95,7 @@
         <h1>Combine App - Fighter DSF</h1>
         <p>Gabungkan 7 Dokumen Pemasangan beserta Journal Voucher (JV)</p>
         <small class="header-note">
-          Urutan Gabung: [0] JV | [1] Invoice/Kwitansi | [2] Faktur Pajak | [3] Conf Signed | [4] Report | [5] WO | [6] Email | [7] Trade In
+          Urutan Gabung: [0] JV | [1] Invoice/Kwitansi | [2] Faktur Pajak | [3] Conf Signed | [4] Report | [5] WO | [6] Email | [7] Sirkuler
         </small>
       </div>
     </header>
@@ -106,14 +105,13 @@
         <label class="label-bold">Pilih folder pembayaran (Payment) untuk diproses</label>
         <div class="input-row">
           <input type="text" id="fgFolderDisplay" class="folder-input" readonly placeholder="Belum ada folder dipilih..." />
-          <input type="file" id="fgFolderInput" webkitdirectory directory multiple hidden />
+          <input type="file" id="fgFolderInput" webkitdirectory directory multiple hidden onclick="this.value='';" />
           <button class="btn btn-oranye" onclick="document.getElementById('fgFolderInput').click()">Pilih Folder...</button>
         </div>
       </div>
 
       <div class="action-row">
         <button id="fgBtnProses" class="btn btn-biru btn-lg" onclick="mulaiProsesFighter()">Mulai Combine</button>
-        <button id="fgBtnBuka" class="btn btn-abu btn-lg" disabled onclick="unduhHasilFighter()">Unduh Hasil (.ZIP)</button>
       </div>
 
       <div class="stats-grid">

@@ -13,6 +13,17 @@ const MAP_JENIS = {
   EMAIL: "EMAIL", MAIL: "EMAIL", EMAILL: "EMAIL"
 };
 
+const NAMA_DOKUMEN_FIGHTER = {
+  0: "JV",
+  1: "Invoice/Kwitansi",
+  2: "Faktur Pajak",
+  3: "Conf Signed",
+  4: "Report",
+  5: "WO",
+  6: "Email",
+  7: "Sirkuler"
+};
+
 // State penyimpanan file & ZIP hasil
 let raFiles = [];
 let raZipBlob = null;
@@ -20,7 +31,7 @@ let raZipName = "HASIL_COMPILE.zip";
 
 let fgFiles = [];
 let fgZipBlob = null;
-let fgZipName = "COMBINE_FIGHTER.zip";
+let fgZipName = "COMBINE.zip";
 
 // ================= NAVIGASI VIEW =================
 function showFrame(viewId) {
@@ -28,20 +39,26 @@ function showFrame(viewId) {
   document.getElementById(viewId).classList.add("active");
 }
 
-// ================= EVENT PILIH FOLDER =================
+// ================= EVENT PILIH FOLDER & AUTO-SCAN =================
 document.getElementById("raFolderInput").addEventListener("change", (e) => {
   raFiles = Array.from(e.target.files);
+  raZipBlob = null;
+
   if (raFiles.length > 0) {
     const rootName = raFiles[0].webkitRelativePath.split("/")[0];
     document.getElementById("raFolderDisplay").value = `${rootName} (${raFiles.length} file ditemukan)`;
+    scanFolderRA();
   }
 });
 
 document.getElementById("fgFolderInput").addEventListener("change", (e) => {
   fgFiles = Array.from(e.target.files);
+  fgZipBlob = null;
+
   if (fgFiles.length > 0) {
     const rootName = fgFiles[0].webkitRelativePath.split("/")[0];
     document.getElementById("fgFolderDisplay").value = `${rootName} (${fgFiles.length} file ditemukan)`;
+    scanFolderFighter();
   }
 });
 
@@ -75,11 +92,9 @@ function setSibuk(prefix, sibuk) {
     document.getElementById("raBtnProses").disabled = sibuk;
     document.getElementById("raBtnJv").disabled = sibuk;
     document.getElementById("raBtnBersih").disabled = sibuk;
-    document.getElementById("raBtnBuka").disabled = sibuk || !raZipBlob;
   } else {
     document.getElementById("fgBtnProses").disabled = sibuk;
     document.getElementById("fgBtnBersih").disabled = sibuk;
-    document.getElementById("fgBtnBuka").disabled = sibuk || !fgZipBlob;
   }
 }
 
@@ -157,7 +172,6 @@ function parseFileRA(fileObj) {
   let jenisStandar = null;
   let teksKerja = rawNameNoExt;
 
-  // 1. Cek struktur folder dulu (misal: INVOICE, LAPORAN, EMAIL KONFIRMASI PIC RUNNER)
   for (let i = parts.length - 2; i >= 1; i--) {
     const matchFolder = parts[i].match(regexJenisFolder);
     if (matchFolder) {
@@ -167,7 +181,6 @@ function parseFileRA(fileObj) {
     }
   }
 
-  // 2. Jika tidak berada dalam folder kategori, cek kata kunci di nama file (awal, tengah, atau akhir)
   if (!jenisStandar) {
     const matchFile = teksKerja.match(regexJenisFile);
     if (matchFile) {
@@ -178,13 +191,11 @@ function parseFileRA(fileObj) {
 
   if (!jenisStandar) return null;
 
-  // 3. Bersihkan kata kunci jenis dokumen & keterangan tambahan agar tersisa kode + nama dealer
   teksKerja = teksKerja
     .replace(/(?:^|[\s_\-\.])(INVOICE|INV|INVOCE|INVO|INVOICEE|REPORT|REP|REPORTT|LAP|LAPORAN|EMAIL|MAIL|EMAILL|KONFIRMASI|PIC\s+RUNNER|IRES|IRE)(?=$|[\s_\-\.])/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
 
-  // 4. Ekstrak Kode Dealer di awal jika ada (contoh: "100123 - DIPO GARUT" atau "100123 DIPO GARUT")
   let kodeRaw = "";
   const matchKode = teksKerja.match(/^(?<kode>\d{4,8})\s*(?:[-–_.]\s*)?(?<rest>.+)$/);
   if (matchKode) {
@@ -194,7 +205,6 @@ function parseFileRA(fileObj) {
 
   teksKerja = teksKerja.replace(/^[-–_.\s]+|[-–_.\s]+$/g, "").trim();
 
-  // 5. Pisahkan Nama Dealer dari Sisa (Bulan/Tahun & Nominal dalam kurung)
   let namaRaw = teksKerja;
   let sisaRaw = "";
 
@@ -216,6 +226,168 @@ function parseFileRA(fileObj) {
     sisa: sisaRaw,
     file: fileObj
   };
+}
+
+// =========================================================================
+// AUTO-SCAN FOLDER INSENTIF RA (SEBELUM DOWNLOAD / PROSES)
+// =========================================================================
+function scanFolderRA() {
+  bersihkanLog("ra");
+  const logBox = document.getElementById("raLogBox");
+
+  const semuaPdf = raFiles.filter(f => {
+    const parts = f.webkitRelativePath.split("/");
+    const folderAbaikan = parts.some(part =>
+      [NAMA_FOLDER_HASIL, NAMA_FOLDER_COMBINE].includes(part.toUpperCase())
+    );
+    return f.name.toLowerCase().endsWith(".pdf") && !folderAbaikan;
+  });
+
+  if (semuaPdf.length === 0) {
+    document.getElementById("raLblOk").textContent = "0";
+    document.getElementById("raLblSkip").textContent = "0";
+    document.getElementById("raStatus").textContent = "Hasil scan: Tidak ada file PDF ditemukan.";
+    tulisLog("ra", "[DILEWATI] Tidak ada file PDF di folder ini.", "skip");
+    logBox.scrollTop = 0;
+    return;
+  }
+
+  const pdfJvs = raFiles.filter(f => {
+    const parts = f.webkitRelativePath.split("/");
+    return f.name.toLowerCase().endsWith(".pdf") && parts.length === 3 && parts[1].toUpperCase() === NAMA_FOLDER_INPUT_JV;
+  });
+
+  const sirkuler = semuaPdf.filter(f =>
+    f.name.toLowerCase().includes(KATA_KUNCI_SIRKULER) ||
+    f.webkitRelativePath.toLowerCase().split("/").slice(1, -1).some(dir => dir.includes(KATA_KUNCI_SIRKULER))
+  );
+  const fileSirkuler = sirkuler.length > 0 ? sirkuler[0] : null;
+
+  const parsedItems = [];
+  for (const p of semuaPdf) {
+    if (p === fileSirkuler) continue;
+    const item = parseFileRA(p);
+    if (item) parsedItems.push(item);
+  }
+
+  // Jika folder berisi subfolder JV dan tidak ada dokumen mentah (Invoice/Report/Email), scan mode Gabung JV
+  if (pdfJvs.length > 0 && parsedItems.length === 0) {
+    const pdfCompiles = raFiles.filter(f => {
+      const parts = f.webkitRelativePath.split("/");
+      return f.name.toLowerCase().endsWith(".pdf") && parts.length === 2;
+    });
+
+    const fileJvs = pdfJvs.map(ekstrakInfoPdf);
+    const daftarIres = pdfCompiles.map(ekstrakInfoPdf);
+
+    const siapList = [];
+    const dilewatiList = [];
+
+    for (const infoJv of fileJvs) {
+      const pasangan = cariPasanganIres(infoJv, daftarIres);
+      if (!pasangan) {
+        dilewatiList.push(`${infoJv.namaAsli}: Dokumen IRES tidak ditemukan.`);
+      } else {
+        const namaOutput = bersihkanNama(infoJv.namaAsli.replace(/\.pdf$/i, "")) + ".pdf";
+        siapList.push(namaOutput);
+      }
+    }
+
+    tulisLog("ra", "=== HASIL SCAN GABUNG JV (BELUM DI DOWNLOAD) ===\n", "skip_b");
+    for (const errTxt of dilewatiList) {
+      tulisLog("ra", `[DILEWATI] ${errTxt}`, "skip");
+    }
+    for (const okTxt of siapList) {
+      tulisLog("ra", `[SIAP]     ${okTxt}`, "ok");
+    }
+
+    document.getElementById("raLblOk").textContent = String(siapList.length);
+    document.getElementById("raLblSkip").textContent = String(dilewatiList.length);
+    document.getElementById("raStatus").innerHTML =
+      `Hasil scan JV: ${siapList.length} siap digabung, ${dilewatiList.length} belum lengkap. <span class="status-red">Klik Gabung JV untuk mendownload.</span>`;
+    logBox.scrollTop = 0;
+    return;
+  }
+
+  // Mode scan Merged PDF
+  const mapNamaKeKode = {};
+  for (const it of parsedItems) {
+    if (it.kode) mapNamaKeKode[norm(it.nama)] = it.kode;
+  }
+
+  const data = {};
+  for (const it of parsedItems) {
+    const kodeEfektif = it.kode || mapNamaKeKode[norm(it.nama)] || "";
+    const kunciGrup = kodeEfektif ? kodeEfektif : norm(it.nama);
+    if (!data[kunciGrup]) data[kunciGrup] = [];
+    data[kunciGrup].push(it);
+  }
+
+  const siapList = [];
+  const dilewatiList = [];
+
+  for (const kode of Object.keys(data).sort()) {
+    const items = data[kode];
+    const files = {};
+    for (const it of items) {
+      if (!files[it.jenis]) files[it.jenis] = [];
+      files[it.jenis].push(it.file);
+    }
+
+    let alasan = null;
+    const kd = items.find(i => i.kode)?.kode || "";
+    const nm = items[0].nama;
+    let label = kd ? `${kd} - ${nm}` : nm;
+
+    const txtNama = beda(items, "nama");
+    if (txtNama) {
+      alasan = `nama dealer tidak sama: ${txtNama}`;
+      label = kode;
+    }
+
+    if (!alasan) {
+      const kurang = URUTAN.filter(j => !files[j]);
+      const dobel = URUTAN.filter(j => (files[j] || []).length > 1);
+      if (kurang.length > 0) {
+        alasan = `dokumen belum ada: ${kurang.join(", ")}`;
+      } else if (dobel.length > 0) {
+        alasan = `file dobel: ${dobel.join(", ")}`;
+      } else if (!fileSirkuler) {
+        alasan = `dokumen belum ada: SIRKULER`;
+      }
+    }
+
+    if (alasan) {
+      dilewatiList.push(`${label}: ${alasan}`);
+    } else {
+      const ref = items.find(i => i.jenis === "INVOICE");
+      const kdOut = ref.kode || kd;
+      const prefix = kdOut ? `${kdOut} - ` : "";
+      const sisaTeks = ref.sisa ? ` ${ref.sisa}` : "";
+      const namaOutput = bersihkanNama(`${prefix}${ref.nama} COMPILE${sisaTeks}`) + ".pdf";
+      siapList.push(namaOutput);
+    }
+  }
+
+  tulisLog("ra", "=== HASIL SCAN FOLDER (BELUM DI DOWNLOAD) ===", "skip_b");
+  if (fileSirkuler) {
+    tulisLog("ra", `Sirkuler : ${fileSirkuler.name}\n`, "head");
+  } else {
+    tulisLog("ra", `[DILEWATI] File Sirkuler belum ditemukan di folder ini.\n`, "skip");
+  }
+
+  for (const errTxt of dilewatiList) {
+    tulisLog("ra", `[DILEWATI] ${errTxt}`, "skip");
+  }
+  for (const okTxt of siapList) {
+    tulisLog("ra", `[SIAP]     ${okTxt}`, "ok");
+  }
+
+  document.getElementById("raLblOk").textContent = String(siapList.length);
+  document.getElementById("raLblSkip").textContent = String(dilewatiList.length);
+  document.getElementById("raStatus").innerHTML =
+    `Hasil scan: ${siapList.length} siap digabung, ${dilewatiList.length} belum lengkap. <span class="status-red">Klik Merged PDF untuk mendownload.</span>`;
+  logBox.scrollTop = 0;
 }
 
 // =========================================================================
@@ -262,7 +434,6 @@ async function mulaiProsesRA() {
       if (item) parsedItems.push(item);
     }
 
-    // Hubungkan kode dealer jika hanya salah satu file (misal Invoice) yang mencantumkan kode
     const mapNamaKeKode = {};
     for (const it of parsedItems) {
       if (it.kode) {
@@ -464,7 +635,7 @@ async function mulaiGabungJV() {
 
     document.getElementById("raLblOk").textContent = String(berhasil);
     document.getElementById("raLblSkip").textContent = String(dilewati.length);
-    document.getElementById("raStatus").textContent = `Selesai JV: ${berhasil} Berhasil.`;
+    document.getElementById("raStatus").textContent = `Selesai JV: ${berhasil} Berhasil, ${dilewati.length} dilewati.`;
   } catch (err) {
     alert("Error: " + err.message);
     document.getElementById("raStatus").textContent = "Terjadi kesalahan.";
@@ -515,6 +686,139 @@ function cariJvDanT7Fighter(namaDealer, namaUnit, listJv, listT7) {
   return [cariTerbaik(listJv), cariTerbaik(listT7)];
 }
 
+function kumpulkanTargetFighter(filesList) {
+  const folderAbaikan = new Set(["JV", "COMBINE", "HASIL_COMPILE"]);
+
+  const jvs = filesList.filter(f => {
+    const parts = f.webkitRelativePath.split("/");
+    return f.name.toLowerCase().endsWith(".pdf") && parts.length === 3 && parts[1].toUpperCase() === NAMA_FOLDER_INPUT_JV;
+  });
+
+  const t7Files = filesList.filter(f => {
+    const parts = f.webkitRelativePath.split("/");
+    return f.name.toLowerCase().endsWith(".pdf") && parts.length === 2 && klasifikasiFighter(f.name) === 7;
+  });
+
+  const dealerMap = {};
+  for (const f of filesList) {
+    if (!f.name.toLowerCase().endsWith(".pdf")) continue;
+    const parts = f.webkitRelativePath.split("/");
+    if (parts.length < 3) continue;
+
+    const dealerName = parts[1];
+    if (folderAbaikan.has(dealerName.toUpperCase())) continue;
+
+    if (!dealerMap[dealerName]) {
+      dealerMap[dealerName] = { rootFiles: [], units: {} };
+    }
+
+    if (parts.length === 3) {
+      dealerMap[dealerName].rootFiles.push(f);
+    } else if (parts.length >= 4) {
+      const unitName = parts[2];
+      if (folderAbaikan.has(unitName.toUpperCase())) continue;
+      if (!dealerMap[dealerName].units[unitName]) {
+        dealerMap[dealerName].units[unitName] = [];
+      }
+      dealerMap[dealerName].units[unitName].push(f);
+    }
+  }
+
+  const targetProses = [];
+  for (const dlrName of Object.keys(dealerMap).sort()) {
+    const info = dealerMap[dlrName];
+    const unitNames = Object.keys(info.units).sort();
+    if (unitNames.length > 0) {
+      for (const uName of unitNames) {
+        targetProses.push({ dlrName, unitName: uName, files: info.units[uName] });
+      }
+    } else {
+      targetProses.push({ dlrName, unitName: null, files: info.rootFiles });
+    }
+  }
+
+  const hasilEvaluasi = [];
+  for (const target of targetProses) {
+    const { dlrName, unitName, files } = target;
+    const labelNama = unitName ? `${dlrName} - ${unitName}` : dlrName;
+
+    const filesDitemukan = {};
+    for (const p of files) {
+      const tipe = klasifikasiFighter(p.name);
+      if (tipe >= 1 && tipe <= 6) {
+        filesDitemukan[tipe] = p;
+      }
+    }
+
+    if (Object.keys(filesDitemukan).length === 0) continue;
+
+    const [fileJvMatch, fileT7Match] = cariJvDanT7Fighter(dlrName, unitName, jvs, t7Files);
+    if (fileJvMatch) filesDitemukan[0] = fileJvMatch;
+    if (fileT7Match) filesDitemukan[7] = fileT7Match;
+    else if (t7Files.length === 1) filesDitemukan[7] = t7Files[0];
+
+    const missing = [];
+    for (let i = 0; i <= 7; i++) {
+      if (!filesDitemukan[i]) {
+        missing.push(`[${i}] ${NAMA_DOKUMEN_FIGHTER[i]}`);
+      }
+    }
+
+    const isComplete = missing.length === 0;
+    const daftarUrut = [];
+    for (let i = 0; i <= 7; i++) {
+      if (filesDitemukan[i]) daftarUrut.push(filesDitemukan[i]);
+    }
+
+    const namaOutput = isComplete
+      ? bersihkanNama(unitName ? `${dlrName}_${unitName}` : dlrName) + " COMPILE.pdf"
+      : "–";
+
+    hasilEvaluasi.push({
+      dlrName,
+      unitName,
+      labelNama,
+      filesDitemukan,
+      missing,
+      isComplete,
+      daftarUrut,
+      namaOutput
+    });
+  }
+
+  return hasilEvaluasi;
+}
+
+// =========================================================================
+// AUTO-SCAN FOLDER FIGHTER DSF & TRADE IN (SEBELUM DOWNLOAD / PROSES)
+// =========================================================================
+function scanFolderFighter() {
+  bersihkanLog("fg");
+  const logBox = document.getElementById("fgLogBox");
+
+  const hasilEvaluasi = kumpulkanTargetFighter(fgFiles);
+  const siapList = hasilEvaluasi.filter(item => item.isComplete);
+  const dilewatiList = hasilEvaluasi.filter(item => !item.isComplete);
+
+  tulisLog("fg", "=== HASIL SCAN FOLDER FIGHTER (BELUM DI DOWNLOAD) ===\n", "skip_b");
+
+  for (const item of dilewatiList) {
+    tulisLog("fg", `[DILEWATI] ${item.labelNama}: dokumen belum lengkap: ${item.missing.join(", ")}`, "skip");
+  }
+  for (const item of siapList) {
+    tulisLog("fg", `[SIAP]     ${item.namaOutput} [Lengkap]`, "ok");
+  }
+
+  document.getElementById("fgLblOk").textContent = String(siapList.length);
+  document.getElementById("fgLblSkip").textContent = String(dilewatiList.length);
+  document.getElementById("fgStatus").innerHTML =
+    `Hasil scan: ${siapList.length} siap digabung, ${dilewatiList.length} belum lengkap. <span class="status-red">Klik Mulai Combine untuk mendownload.</span>`;
+  logBox.scrollTop = 0;
+}
+
+// =========================================================================
+// PROSES BATCH ZIP FIGHTER DSF & TRADE IN
+// =========================================================================
 async function mulaiProsesFighter() {
   if (!fgFiles.length) {
     alert("Silakan pilih folder pembayaran terlebih dahulu.");
@@ -526,66 +830,7 @@ async function mulaiProsesFighter() {
   setSibuk("fg", true);
 
   try {
-    const folderAbaikan = new Set(["JV", "COMBINE", "HASIL_COMPILE"]);
-    const namaDokumenFighter = {
-      0: "JV",
-      1: "Invoice/Kwitansi",
-      2: "Faktur Pajak",
-      3: "Conf Signed",
-      4: "Report",
-      5: "WO",
-      6: "Email",
-      7: "Sirkuler/Trade In"
-    };
-
-    const jvs = fgFiles.filter(f => {
-      const parts = f.webkitRelativePath.split("/");
-      return f.name.toLowerCase().endsWith(".pdf") && parts.length === 3 && parts[1].toUpperCase() === NAMA_FOLDER_INPUT_JV;
-    });
-
-    const t7Files = fgFiles.filter(f => {
-      const parts = f.webkitRelativePath.split("/");
-      return f.name.toLowerCase().endsWith(".pdf") && parts.length === 2 && klasifikasiFighter(f.name) === 7;
-    });
-
-    const dealerMap = {};
-    for (const f of fgFiles) {
-      if (!f.name.toLowerCase().endsWith(".pdf")) continue;
-      const parts = f.webkitRelativePath.split("/");
-      if (parts.length < 3) continue;
-
-      const dealerName = parts[1];
-      if (folderAbaikan.has(dealerName.toUpperCase())) continue;
-
-      if (!dealerMap[dealerName]) {
-        dealerMap[dealerName] = { rootFiles: [], units: {} };
-      }
-
-      if (parts.length === 3) {
-        dealerMap[dealerName].rootFiles.push(f);
-      } else if (parts.length >= 4) {
-        const unitName = parts[2];
-        if (folderAbaikan.has(unitName.toUpperCase())) continue;
-        if (!dealerMap[dealerName].units[unitName]) {
-          dealerMap[dealerName].units[unitName] = [];
-        }
-        dealerMap[dealerName].units[unitName].push(f);
-      }
-    }
-
-    const targetProses = [];
-    for (const dlrName of Object.keys(dealerMap).sort()) {
-      const info = dealerMap[dlrName];
-      const unitNames = Object.keys(info.units).sort();
-      if (unitNames.length > 0) {
-        for (const uName of unitNames) {
-          targetProses.push({ dlrName, unitName: uName, files: info.units[uName] });
-        }
-      } else {
-        targetProses.push({ dlrName, unitName: null, files: info.rootFiles });
-      }
-    }
-
+    const hasilEvaluasi = kumpulkanTargetFighter(fgFiles);
     tulisLog("fg", "Memulai proses Fighter DSF & Trade In...\n", "head");
 
     const zip = new JSZip();
@@ -593,55 +838,24 @@ async function mulaiProsesFighter() {
     let berhasil = 0;
     const dilewati = [];
 
-    for (const target of targetProses) {
-      const { dlrName, unitName, files } = target;
-      const labelNama = unitName ? `${dlrName} - ${unitName}` : dlrName;
-      document.getElementById("fgStatus").textContent = `Memproses: ${labelNama}`;
+    for (const item of hasilEvaluasi) {
+      document.getElementById("fgStatus").textContent = `Memproses: ${item.labelNama}`;
 
-      const filesDitemukan = {};
-      for (const p of files) {
-        const tipe = klasifikasiFighter(p.name);
-        if (tipe >= 1 && tipe <= 6) {
-          filesDitemukan[tipe] = p;
-        }
-      }
-
-      if (Object.keys(filesDitemukan).length === 0) continue;
-
-      const [fileJvMatch, fileT7Match] = cariJvDanT7Fighter(dlrName, unitName, jvs, t7Files);
-      if (fileJvMatch) filesDitemukan[0] = fileJvMatch;
-      if (fileT7Match) filesDitemukan[7] = fileT7Match;
-      else if (t7Files.length === 1) filesDitemukan[7] = t7Files[0];
-
-      // Validasi wajib lengkap seluruh dokumen [0] sampai [7]
-      const missing = [];
-      for (let i = 0; i <= 7; i++) {
-        if (!filesDitemukan[i]) {
-          missing.push(`[${i}] ${namaDokumenFighter[i]}`);
-        }
-      }
-
-      if (missing.length > 0) {
-        const alasan = `dokumen belum lengkap: ${missing.join(", ")}`;
-        dilewati.push(`${labelNama}: ${alasan}`);
+      if (!item.isComplete) {
+        const alasan = `dokumen belum lengkap: ${item.missing.join(", ")}`;
+        dilewati.push(`${item.labelNama}: ${alasan}`);
         tulisLog("fg", `[DILEWATI] ${dilewati[dilewati.length - 1]}`, "skip");
         continue;
       }
 
       try {
-        const daftarUrut = [];
-        for (let i = 0; i <= 7; i++) {
-          daftarUrut.push(filesDitemukan[i]);
-        }
-
-        const { bytes, pageCount } = await mergePdfFiles(daftarUrut);
-        const namaOutput = bersihkanNama(unitName ? `${dlrName}_${unitName}` : dlrName) + " COMPILE.pdf";
-        outFolder.file(namaOutput, bytes);
+        const { bytes, pageCount } = await mergePdfFiles(item.daftarUrut);
+        outFolder.file(item.namaOutput, bytes);
 
         berhasil++;
-        tulisLog("fg", `[OK]       ${namaOutput} (${pageCount} hal) [Lengkap]`, "ok");
+        tulisLog("fg", `[OK]       ${item.namaOutput} (${pageCount} hal) [Lengkap]`, "ok");
       } catch (err) {
-        dilewati.push(`${labelNama}: Gagal diproses (${err.message})`);
+        dilewati.push(`${item.labelNama}: Gagal diproses (${err.message})`);
         tulisLog("fg", `[DILEWATI] ${dilewati[dilewati.length - 1]}`, "skip");
       }
     }
@@ -652,7 +866,7 @@ async function mulaiProsesFighter() {
 
     if (berhasil > 0) {
       fgZipBlob = await zip.generateAsync({ type: "blob" });
-      fgZipName = `${NAMA_FOLDER_COMBINE}_FIGHTER.zip`;
+      fgZipName = `${NAMA_FOLDER_COMBINE}.zip`;
       unduhHasilFighter();
     }
 

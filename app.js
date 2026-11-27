@@ -446,7 +446,7 @@ async function mulaiGabungJV() {
       try {
         document.getElementById("raStatus").textContent = `Menggabungkan JV: ${infoJv.namaAsli}...`;
         const { bytes, pageCount } = await mergePdfFiles([infoJv.file, pasangan.file]);
-        const namaOutput = bersihkanNama(infoJv.namaAsli.slice(0, -4) + " COMPILE") + ".pdf";
+        const namaOutput = bersihkanNama(infoJv.namaAsli.replace(/\.pdf$/i, "")) + ".pdf";
         outFolder.file(namaOutput, bytes);
         berhasil++;
         tulisLog("ra", `[OK]       ${namaOutput} (${pageCount} hal)`, "ok");
@@ -479,12 +479,12 @@ async function mulaiGabungJV() {
 function klasifikasiFighter(namaFile) {
   const n = namaFile.toLowerCase();
   if (/(sirkuler)/.test(n)) return 7;
-  if (/\b(faktur\s*pajak|fp)\b/.test(n)) return 2;
+  if (/(?:^|[^a-z])(faktur[\s_-]*pajak|faktur|pajak|fp)(?=$|[^a-z])/.test(n)) return 2;
   if (/(doc\s*conf\s*signed|conf\s*signed)/.test(n)) return 3;
   if (/(report|dokumentasi|pemasangan|lap\s*pemasangan|laporan)/.test(n)) return 4;
-  if (/\b(invoice|inv|kwitansi|kuitansi)\b/.test(n)) return 1;
-  if (/\b(work\s*order|wo)\b/.test(n)) return 5;
-  if (/\b(email|mail)\b/.test(n)) return 6;
+  if (/(?:^|[^a-z])(invoice|inv|kwitansi|kuitansi)(?=$|[^a-z])/.test(n)) return 1;
+  if (/(?:^|[^a-z])(work[\s_-]*order|wo)(?=$|[^a-z])/.test(n)) return 5;
+  if (/(?:^|[^a-z])(email|mail)(?=$|[^a-z])/.test(n)) return 6;
   return 0;
 }
 

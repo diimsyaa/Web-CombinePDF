@@ -235,9 +235,6 @@ body {
 .btn-oranye { background-color: var(--oranye); }
 .btn-oranye:hover:not(:disabled) { background-color: var(--oranye-hover); }
 
-.btn-abu { background-color: var(--abu); }
-.btn-abu:hover:not(:disabled) { background-color: var(--abu-hover); }
-
 .action-row {
   display: flex;
   gap: 10px;
@@ -284,6 +281,11 @@ body {
   color: var(--abu);
   margin-top: 14px;
   margin-bottom: 6px;
+}
+
+.status-red {
+  color: var(--merah);
+  font-weight: 700;
 }
 
 .progress-track {
